@@ -3,7 +3,13 @@ name: Build IPA
 on:
   push:
     branches: [main]
+    paths:
+      - '*.zip'
+      - '.github/workflows/**'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -15,12 +21,14 @@ jobs:
       - name: "2. Găsește și dezarhivează .zip-ul"
         run: |
           set -euo pipefail
-          ZIP=$(find . -maxdepth 1 -type f -name '*.zip' | head -n 1)
+          # dacă sunt mai multe arhive, o ia pe cea cu numărul de versiune cel mai mare
+          ZIP=$(find . -maxdepth 1 -type f -name '*.zip' | sort -V | tail -n 1)
           if [ -z "$ZIP" ]; then
             echo "::error::PASUL 2 EȘUAT: nu există niciun .zip în rădăcina repo-ului"
             exit 1
           fi
           echo "Folosesc arhiva: $ZIP"
+          echo "ZIP_NAME=$(basename "$ZIP" .zip)" >> "$GITHUB_ENV"
           rm -rf work
           mkdir work
           unzip -q "$ZIP" -d work -x '__MACOSX/*' '*.DS_Store'
@@ -122,9 +130,18 @@ jobs:
           echo "IPA_PATH=$ROOT/$APP_NAME.ipa" >> "$GITHUB_ENV"
           ls -lh "$APP_NAME.ipa"
 
-      - name: "7. Încarcă .ipa"
+      - name: "7. Încarcă .ipa (artifact)"
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.APP_NAME }}
           path: ${{ env.IPA_PATH }}
           if-no-files-found: error
+
+      - name: "8. Publică în Releases"
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: ${{ env.ZIP_NAME }} (build ${{ github.run_number }})
+          files: ${{ env.IPA_PATH }}
+          fail_on_unmatched_files: true
+
